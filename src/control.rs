@@ -70,7 +70,7 @@ pub struct ControlCenter {
 }
 
 /// Glifos da fonte Segoe Fluent Icons.
-fn battery_glyph(b: &status::Battery) -> u16 {
+pub(crate) fn battery_glyph(b: &status::Battery) -> u16 {
     let level = ((b.percent as u16 + 5) / 10).min(10);
     match (b.charging, level) {
         (true, l) => 0xEBAB + l,  // BatteryCharging0..10

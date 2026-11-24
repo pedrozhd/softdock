@@ -417,7 +417,7 @@ pub trait PanelContent {
     }
 }
 
-const CLASS: PCWSTR = w!("ArcDockWinPanel");
+const CLASS: PCWSTR = w!("SoftDockPanel");
 /// Fecha o painel; postada para a própria janela. lParam 1 = devolver o foco.
 const WM_PANEL_CLOSE: u32 = WM_APP + 20;
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -907,8 +907,8 @@ impl Panel {
             // Vidro (classe do dock): sem superfície GDI, o conteúdo vem da composição.
             let glass = CreateWindowExW(
                 ex | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
-                w!("ArcDockWinGlass"),
-                w!("ArcDockWinPanelGlass"),
+                w!("SoftDockGlass"),
+                w!("SoftDockPanelGlass"),
                 WS_POPUP,
                 anchor.x,
                 anchor.y,

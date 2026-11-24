@@ -1,4 +1,4 @@
-//! Janela de Configurações do ArcDockWin: janela normal do Windows (barra de título, Alt+Tab,
+//! Janela de Configurações do SoftDock: janela normal do Windows (barra de título, Alt+Tab,
 //! ícone no dock) com fundo Mica, barra lateral de seções e cartões à direita. O desenho usa
 //! o mesmo kit dos painéis (`panel.rs`): paleta, texto, interruptor e controle deslizante.
 //! As opções ficam em `config.rs` (a animação em `animcfg.rs`) e valem na hora.
@@ -27,17 +27,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_LEFT, VK_RETURN,
     VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
-use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, w};
 
 use crate::animcfg::{self, Effect};
 use crate::config::{self, Module, Slot, Zone as BarZone};
 use crate::i18n::tr;
-use crate::panel::{self, Buffer, Font, Palette, Text, TextOp, WHITE, paint, rgba};
+use crate::panel::{self, Buffer, Font, Palette, Text, TextOp, WHITE, paint};
 use crate::topbar::rounded_rect;
 
-const URL: &str = "https://github.com/claudsondouglas/ArcDockWin";
 const WM_MOUSELEAVE: u32 = 0x02A3;
 /// Área interna da janela e largura da barra lateral (px antes da escala).
 const WIDTH: f32 = 820.0;
@@ -68,7 +66,6 @@ enum Opt {
     AllMonitors,
     Autostart,
     WinKey,
-    AutoUpdate,
 }
 
 /// O que uma área clicável faz.
@@ -79,9 +76,6 @@ enum Act {
     /// Trilho do controle deslizante: x inicial e final.
     Slider(Opt, f32, f32),
     Effect(Effect),
-    Link,
-    /// Procurar / instalar atualização, ou abrir a página do release se falhou.
-    Update,
     /// Módulo da barra do topo: liga/desliga, zona, sobe (-1) ou desce (+1).
     ModOn(Module),
     ModZone(Module, BarZone),
@@ -95,9 +89,6 @@ enum Row {
     /// Gênio/Escala; habilitado.
     Effect(bool),
     Info(&'static str, String),
-    Link(&'static str, &'static str),
-    /// Atualizações: texto, valor (já traduzidos) e se dá para clicar.
-    Update(String, String, bool),
     /// Módulo da barra; pode subir / descer dentro da zona.
     Module(Slot, bool, bool),
 }
@@ -238,12 +229,6 @@ fn toggle(o: Opt) {
             config::set_win_key_launcher(!config::win_key_launcher());
             crate::winkey::config_changed();
         }
-        Opt::AutoUpdate => {
-            config::set_auto_update(!config::auto_update());
-            if config::auto_update() {
-                crate::update::check_now();
-            }
-        }
         Opt::IconSize | Opt::MagnifySize => {}
     }
 }
@@ -259,14 +244,6 @@ fn run(act: Act) {
             animcfg::set_effect(e);
             crate::minimize::config_changed();
         }
-        Act::Link => unsafe {
-            ShellExecuteW(None, w!("open"), &HSTRING::from(URL), None, None, SW_SHOWNORMAL);
-        },
-        Act::Update => match crate::update::status() {
-            crate::update::Status::Available(_) => crate::update::install(),
-            crate::update::Status::Failed => crate::update::open_release_page(),
-            _ => crate::update::check_now(),
-        },
         Act::ModOn(m) => {
             config::set_module_on(m, !config::module_on(m));
             crate::topbar::settings_changed();
@@ -287,25 +264,6 @@ fn run(act: Act) {
 fn decimal(v: f32) -> String {
     let s = format!("{v:.2}");
     if crate::i18n::is_traditional_chinese() || crate::i18n::is_english() { s } else { s.replace('.', ",") }
-}
-
-/// Linha de atualizações do "Sobre", conforme o estado da busca.
-fn update_row() -> Row {
-    use crate::update::Status;
-    let (label, value, active) = match crate::update::status() {
-        Status::Idle => ("Atualizações", tr("Procurar agora"), true),
-        Status::Checking => ("Atualizações", tr("Procurando…"), false),
-        Status::UpToDate => ("Você tem a versão mais recente", tr("Procurar agora"), true),
-        Status::Available(v) => ("Nova versão disponível", format!("{} v{v}", tr("Instalar")), true),
-        Status::Downloading => ("Atualizando…", String::new(), false),
-        Status::Failed => ("Não foi possível atualizar", tr("Baixar manualmente"), true),
-    };
-    Row::Update(tr(label), value, active)
-}
-
-/// Estado da atualização mudou: redesenha, se a janela estiver aberta.
-pub fn refresh() {
-    with_win(|w| w.redraw());
 }
 
 /// Conteúdo da seção `page`.
@@ -355,13 +313,10 @@ fn blocks(page: usize) -> Vec<Block> {
             Block::Card(vec![
                 Row::Toggle(Opt::Autostart, "Iniciar com o Windows", config::autostart()),
                 Row::Toggle(Opt::WinKey, "Tecla Windows abre o lançador", config::win_key_launcher()),
-                Row::Toggle(Opt::AutoUpdate, "Procurar atualizações automaticamente", config::auto_update()),
             ]),
             Block::Label("Sobre"),
             Block::Card(vec![
-                Row::Info("ArcDockWin", format!("{} {}", tr("Versão"), env!("CARGO_PKG_VERSION"))),
-                update_row(),
-                Row::Link("Repositório", "github.com/claudsondouglas/ArcDockWin"),
+                Row::Info("SoftDock", format!("{} {}", tr("Versão"), env!("CARGO_PKG_VERSION"))),
             ]),
         ],
     }
@@ -534,20 +489,6 @@ impl Win {
                         text(t, Font::Bold, label, lead, pal.ink);
                         text(v, Font::Body, label, trail, pal.dim);
                     }
-                    Row::Update(t, v, active) => {
-                        let ink = if *active { rgba(pal.accent) } else { pal.dim };
-                        if *active {
-                            zones.push(Zone { r: whole, radius: 8.0 * s, act: Act::Update });
-                        }
-                        text(t, Font::Body, label, lead, pal.ink);
-                        text(v, Font::Body, [lx, ry, rx - lx, rh], trail, ink);
-                    }
-                    Row::Link(t, v) => {
-                        zones.push(Zone { r: whole, radius: 8.0 * s, act: Act::Link });
-                        text(&tr(t), Font::Body, label, lead, pal.ink);
-                        text(&glyph(0xE8A7), Font::Icon, [rx - 18.0 * s, ry, 18.0 * s, rh], center, rgba(pal.accent));
-                        text(v, Font::Body, [lx, ry, rx - lx - 26.0 * s, rh], trail, rgba(pal.accent));
-                    }
                 }
             }
             y += card[3] + 16.0 * s;
@@ -697,7 +638,7 @@ pub fn open() {
         }
         let Ok(module) = GetModuleHandleW(None) else { return };
         let hinst: HINSTANCE = module.into();
-        let class = w!("ArcDockWinSettings");
+        let class = w!("SoftDockSettings");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(wndproc),
             hInstance: hinst,
@@ -723,7 +664,7 @@ pub fn open() {
         let (ww, wh) = (r.right - r.left, r.bottom - r.top);
         let work = mi.rcWork;
         let (x, y) = ((work.left + work.right - ww) / 2, (work.top + work.bottom - wh) / 2);
-        let title = HSTRING::from(tr("Configurações do ArcDockWin"));
+        let title = HSTRING::from(tr("Configurações do SoftDock"));
         let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), class, &title, style, x, y, ww, wh, None, None, Some(hinst), None)
         else {
             return;

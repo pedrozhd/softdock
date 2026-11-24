@@ -31,7 +31,7 @@ pub fn run_if_requested() -> bool {
         let _ = CloseHandle(process);
     }
     // Outro dock já aberto cuida da barra e da animação.
-    if unsafe { FindWindowW(w!("ArcDockWin"), None) }.is_ok() {
+    if unsafe { FindWindowW(w!("SoftDock"), None) }.is_ok() {
         return true;
     }
     // Animação nativa de minimizar desligada no meio de uma animação nossa (minimize.rs).

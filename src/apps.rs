@@ -52,7 +52,7 @@ pub struct App {
 }
 
 const DEFAULT_CONFIG: &str = "\
-# ArcDockWin - apps fixados no dock
+# SoftDock - apps fixados no dock
 # Um caminho de .exe por linha (ou shell:AppsFolder\\<id> para apps da Store).
 # Linhas começando com # são ignoradas.
 C:\\Windows\\explorer.exe
@@ -62,7 +62,7 @@ C:\\Windows\\System32\\notepad.exe
 
 pub fn config_path() -> PathBuf {
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
-    base.join("ArcDockWin").join("pinned.txt")
+    base.join("SoftDock").join("pinned.txt")
 }
 
 pub fn load_pinned(icon_size: i32) -> Vec<App> {
@@ -667,7 +667,7 @@ mod tests {
 
     #[test]
     fn store_app_id_reads_the_package_manifest() {
-        let root = std::env::temp_dir().join(format!("arcdock-test-{}", std::process::id())).join("WindowsApps");
+        let root = std::env::temp_dir().join(format!("softdock-test-{}", std::process::id())).join("WindowsApps");
         let pkg = root.join("5319275A.WhatsAppDesktop_2.2645.101.0_x64__cv1g1gvanyjgm");
         std::fs::create_dir_all(&pkg).unwrap();
         std::fs::write(

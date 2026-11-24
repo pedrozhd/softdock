@@ -1,5 +1,5 @@
 //! Configuração da animação de minimizar (tela de Configurações). Arquivo
-//! `%APPDATA%\ArcDockWin\animation.txt` com linhas `chave=valor`:
+//! `%APPDATA%\SoftDock\animation.txt` com linhas `chave=valor`:
 //! `enabled=1|0` e `effect=genie|scale`. Padrão: ligada, Gênio.
 
 use std::sync::atomic::{AtomicU8, Ordering};

@@ -1,3 +1,10 @@
+> **O SoftDock é um fork do [ArcDockWin](https://github.com/claudsondouglas/ArcDockWin), de claudsondouglas (MIT).**
+> Mudanças deste fork: módulo de bateria na barra do topo, botão de fechar nas prévias de janela, menus do botão
+> direito que seguem o tema claro/escuro do Windows, e sem atualização automática. O app, as janelas e a pasta de
+> dados (`%APPDATA%\SoftDock`) se chamam SoftDock. Não há releases prontas aqui: compile a partir do código, ou
+> rode `.\build.ps1` para compilar com Rust GNU + MinGW-w64 em vez do Visual Studio.
+> Tudo abaixo é o README original e ainda descreve o ArcDockWin.
+
 <div align="center">
 
 # ArcDockWin

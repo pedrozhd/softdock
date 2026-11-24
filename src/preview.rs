@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW,
-    CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+    CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
     DeleteDC, DeleteObject, DrawTextW, EndPaint, FF_DONTCARE, FW_NORMAL, FillRect, GetMonitorInfoW, HBRUSH, HGDIOBJ,
     InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, NULL_PEN, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
     RoundRect, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT, BitBlt, GetStockObject,
@@ -29,14 +29,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, Tr
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DrawIconEx, GCLP_HICON, GCLP_HICONSM, GetClassLongPtrW,
     GetCursorPos, GetWindowRect, GetWindowTextW, HICON, HWND_TOPMOST, ICON_BIG, ICON_SMALL2, IDC_ARROW, IsWindow,
-    KillTimer, LoadCursorW, MA_NOACTIVATE, RegisterClassW, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    KillTimer, LoadCursorW, MA_NOACTIVATE, PostMessageW, RegisterClassW, SC_CLOSE, WM_SYSCOMMAND, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_SHOWWINDOW,
     SendMessageTimeoutW, SetTimer, SetWindowPos, ShowWindow, SW_HIDE, WM_ERASEBKGND, WM_GETICON, WM_LBUTTONUP,
     WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_POPUP, DI_NORMAL,
 };
 use windows::core::w;
 
-const CLASS: windows::core::PCWSTR = w!("ArcDockWinPreview");
+const CLASS: windows::core::PCWSTR = w!("SoftDockPreview");
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER: usize = 1;
 const TICK_MS: u32 = 60;
@@ -55,6 +55,8 @@ const THUMB_H: i32 = 126;
 const TILE_PAD: i32 = 8;
 const RADIUS: i32 = 10;
 const ABOVE_ICON: i32 = 6;
+/// Lado do botão de fechar, no canto direito da linha do título.
+const CLOSE: i32 = 22;
 
 /// O que o dock está apontando: um app com 2+ janelas.
 #[derive(Clone)]
@@ -85,6 +87,8 @@ struct State {
     anchor: POINT,
     tiles: Vec<Tile>,
     hot: Option<usize>,
+    /// Mouse sobre o X da miniatura `hot`.
+    hot_close: bool,
     outside_since: Option<Instant>,
     tracking: bool,
     light: bool,
@@ -176,7 +180,7 @@ fn ensure() {
         let Ok(hwnd) = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
             CLASS,
-            w!("ArcDockWin Preview"),
+            w!("SoftDock Preview"),
             WS_POPUP,
             0,
             0,
@@ -210,6 +214,7 @@ fn ensure() {
                     anchor: POINT::default(),
                     tiles: Vec::new(),
                     hot: None,
+                    hot_close: false,
                     outside_since: None,
                     tracking: false,
                     light: false,
@@ -405,6 +410,17 @@ fn thumb_area(tile: &RECT, scale: f32) -> RECT {
     }
 }
 
+/// Botão de fechar de uma miniatura (coordenadas do cliente).
+fn close_rect(tile: &RECT, scale: f32) -> RECT {
+    let px = |v: i32| (v as f32 * scale).round() as i32;
+    let (right, top) = (tile.right - px(4), tile.top + (px(TITLE_H) - px(CLOSE)) / 2);
+    RECT { left: right - px(CLOSE), top, right, bottom: top + px(CLOSE) }
+}
+
+fn inside(r: &RECT, x: i32, y: i32) -> bool {
+    x >= r.left && x < r.right && y >= r.top && y < r.bottom
+}
+
 fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
 }
@@ -464,6 +480,11 @@ unsafe fn paint(hwnd: HWND) {
                 -px(13), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                 CLEARTYPE_QUALITY, (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, w!("Segoe UI"),
             );
+            // ChromeClose (E8BB), o mesmo X das barras de título do Windows 11.
+            let icon_font = CreateFontW(
+                -px(10), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY, (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, w!("Segoe Fluent Icons"),
+            );
             let old_font = SelectObject(mem, HGDIOBJ(font.0));
             SetBkMode(mem, TRANSPARENT);
             SetTextColor(mem, text);
@@ -494,15 +515,29 @@ unsafe fn paint(hwnd: HWND) {
                 let mut tr = RECT {
                     left: icon_x + icon_sz + px(8),
                     top: tile.rect.top,
-                    right: tile.rect.right - px(TILE_PAD),
+                    right: close_rect(&tile.rect, s.scale).left - px(4),
                     bottom: tile.rect.top + px(TITLE_H),
                 };
                 DrawTextW(mem, &mut title, &mut tr, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+                // X de fechar, só na miniatura sob o mouse (vermelho com o mouse em cima dele).
+                if s.hot == Some(i) {
+                    let mut cr = close_rect(&tile.rect, s.scale);
+                    if s.hot_close {
+                        round(rgb(196, 43, 28), &cr, px(5));
+                        SetTextColor(mem, rgb(255, 255, 255));
+                    }
+                    SelectObject(mem, HGDIOBJ(icon_font.0));
+                    DrawTextW(mem, &mut [0xE8BB], &mut cr, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+                    SelectObject(mem, HGDIOBJ(font.0));
+                    SetTextColor(mem, text);
+                }
             }
 
             SelectObject(mem, old_pen);
             SelectObject(mem, old_font);
             let _ = DeleteObject(HGDIOBJ(font.0));
+            let _ = DeleteObject(HGDIOBJ(icon_font.0));
         });
 
         let _ = BitBlt(hdc, 0, 0, w, h, Some(mem), 0, 0, SRCCOPY);
@@ -543,8 +578,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let (x, y) = lp_xy(lp);
                 let hot = tile_at(x, y);
                 let changed = with(|s| {
-                    let changed = s.hot != hot;
+                    let hot_close = hot.and_then(|i| s.tiles.get(i)).is_some_and(|t| inside(&close_rect(&t.rect, s.scale), x, y));
+                    let changed = s.hot != hot || s.hot_close != hot_close;
                     s.hot = hot;
+                    s.hot_close = hot_close;
                     if !s.tracking {
                         s.tracking = true;
                         let mut tme = TRACKMOUSEEVENT {
@@ -577,15 +614,40 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_LBUTTONUP => {
                 let (x, y) = lp_xy(lp);
                 if let Some(i) = tile_at(x, y) {
-                    let win = with(|s| s.tiles.get(i).map(|t| t.win)).flatten();
-                    dismiss();
-                    if let Some(win) = win {
-                        crate::apps::focus_window(win);
+                    let hit = with(|s| s.tiles.get(i).map(|t| (t.win, inside(&close_rect(&t.rect, s.scale), x, y)))).flatten();
+                    match hit {
+                        // No X: pede para a janela fechar (ela pode perguntar se salva) e a prévia fica;
+                        // o `tick` refaz a faixa quando a janela some.
+                        // shortcut: janelas de apps elevados ignoram o pedido (UIPI); rodar elevado resolveria.
+                        Some((win, true)) => {
+                            let _ = PostMessageW(Some(win), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
+                        }
+                        Some((win, false)) => {
+                            dismiss();
+                            crate::apps::focus_window(win);
+                        }
+                        None => {}
                     }
                 }
                 LRESULT(0)
             }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn x_fica_dentro_da_linha_do_titulo() {
+        for scale in [1.0, 1.5, 2.0] {
+            let px = |v: i32| (v as f32 * scale).round() as i32;
+            let tile = RECT { left: 40, top: 20, right: 40 + px(TILE_W), bottom: 20 + px(TITLE_H) + px(THUMB_H) };
+            let c = close_rect(&tile, scale);
+            assert!(c.left > tile.left && c.right <= tile.right && c.top >= tile.top && c.bottom <= tile.top + px(TITLE_H));
+            assert!(inside(&c, c.left, c.top) && !inside(&c, c.right, c.top));
         }
     }
 }

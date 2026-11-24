@@ -103,7 +103,7 @@ pub fn init() {
     restore_native();
     unsafe {
         let Ok(module) = GetModuleHandleW(None) else { return };
-        let class = w!("ArcDockWinMinimize");
+        let class = w!("SoftDockMinimize");
         let wc = WNDCLASSW { lpfnWndProc: Some(overlay_proc), hInstance: module.into(), lpszClassName: class, ..Default::default() };
         RegisterClassW(&wc);
         let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;

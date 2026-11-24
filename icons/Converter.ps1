@@ -1,6 +1,6 @@
 ﻿param([string]$Destino = 'C:\Icones\MacTahoe')
 # Baixa o tema MacTahoe (github.com/vinceliuice/MacTahoe-icon-theme, GPL-3.0), converte os SVGs
-# para .ico com o ImageMagick e monta a pasta que o IconesTahoe.ps1 e o ArcDockWin usam:
+# para .ico com o ImageMagick e monta a pasta que o IconesTahoe.ps1 e o SoftDock usam:
 #   <Destino>\apps\*.ico      ícones de apps
 #   <Destino>\sistema\*.ico   pastas, Lixeira, discos e Este Computador
 #   <Destino>\aliases.txt     nomes alternativos (ex.: "1password keyring-manager")

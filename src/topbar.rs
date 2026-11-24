@@ -130,6 +130,8 @@ enum Kind {
     Control,
     /// CPU e RAM à esquerda; o clique abre o Gerenciador de Tarefas.
     Stats,
+    /// Bateria (glifo + %); o clique abre a Central de Controle.
+    Battery,
     /// Uso do Claude ou do Codex (% da sessão de 5 h); o clique abre o painel de uso.
     Usage(crate::usage::Provider),
 }
@@ -540,6 +542,25 @@ impl Bar {
                 }
             }
             Module::Tray => {}
+            // Glifo da carga (o de carregando, na tomada) + percentual; some sem bateria.
+            Module::Battery => {
+                if let Some(b) = status::battery() {
+                    let gw = GLYPH_W * s;
+                    let mut lx = pad;
+                    let mut text = Vec::new();
+                    if let Some(t) = self.text_layout(&[crate::control::battery_glyph(&b)], &self.icon_fmt, gw) {
+                        text.push((t, lx, 1.0));
+                        lx += gw + 2.0 * s;
+                    }
+                    let value: Vec<u16> = format!("{}%", b.percent).encode_utf16().collect();
+                    if let Some(t) = self.text_layout(&value, &self.text_fmt, 200.0) {
+                        let w = Self::text_width(&t);
+                        text.push((t, lx, 1.0));
+                        lx += w;
+                    }
+                    items.push(Item { kind: Kind::Battery, l: 0.0, r: lx + pad, text });
+                }
+            }
             Module::Control => {
                 self.glyph_item(&mut items, 0.0, Kind::Control, &[(crate::control::GLYPH, 1.0)]);
             }
@@ -855,7 +876,7 @@ pub(crate) fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tin
 fn panel_for(kind: Kind) -> Option<(&'static str, fn() -> Box<dyn PanelContent>)> {
     Some(match kind {
         Kind::Clock => ("clock", || Box::new(crate::calendar::Calendar::new())),
-        Kind::Control => ("control", || Box::new(crate::control::ControlCenter::new())),
+        Kind::Control | Kind::Battery => ("control", || Box::new(crate::control::ControlCenter::new())),
         Kind::Overflow => ("tray", || Box::new(crate::overflow::Overflow::new())),
         Kind::Stats => ("stats", || Box::new(crate::perf::PerfPanel::new())),
         Kind::Usage(Provider::Claude) => ("claude", || Box::new(crate::usage::UsagePanel::new(Provider::Claude))),
@@ -919,6 +940,18 @@ fn update_stats() {
     }
     let Some((cpu, ram)) = USAGE.with(|u| u.borrow_mut().as_mut().map(|u| (u.cpu(), u.ram()))) else { return };
     for_bars(|b| b.set_stats(cpu, ram));
+}
+
+/// Carga ou tomada mudaram: refaz as barras. Chamada no tick dos stats e nos avisos de energia.
+fn update_battery() {
+    thread_local!(static LAST: Cell<Option<status::Battery>> = const { Cell::new(None) });
+    let now = if config::module_on(Module::Battery) { status::battery() } else { None };
+    if LAST.replace(now) != now {
+        for_bars(|b| {
+            b.relayout();
+            b.redraw();
+        });
+    }
 }
 
 /// Pede uma releitura do uso do Claude e do Codex; a resposta chega como `usage::WM_USAGE`.
@@ -1111,6 +1144,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     TIMER_CLOCK => update_clock(),
                     TIMER_STATS => {
                         update_stats();
+                        update_battery();
                         panel::notify(crate::control::TICK, 0);
                     }
                     TIMER_USAGE => update_usage(),
@@ -1210,6 +1244,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_POWERBROADCAST if main => {
                 // Volta da suspensão ou mudança na energia: relógio e bateria na hora.
                 update_clock();
+                update_battery();
                 panel::notify(crate::control::TICK, 0);
                 LRESULT(1)
             }
@@ -1255,8 +1290,8 @@ unsafe fn new_windows() -> Option<(HWND, HWND)> {
         // Vidro: sem superfície GDI, o conteúdo vem só da composição (glass.rs).
         let glass = CreateWindowExW(
             ex | WS_EX_NOREDIRECTIONBITMAP,
-            w!("ArcDockWinGlass"),
-            w!("ArcDockWinTopbarGlass"),
+            w!("SoftDockGlass"),
+            w!("SoftDockTopbarGlass"),
             WS_POPUP,
             0,
             0,
@@ -1269,7 +1304,7 @@ unsafe fn new_windows() -> Option<(HWND, HWND)> {
         )
         .ok()?;
         // Conteúdo: janela em camadas, "dona" pelo vidro para ficar sempre à frente dele.
-        let class = w!("ArcDockWinTopbar");
+        let class = w!("SoftDockTopbar");
         let Ok(hwnd) =
             CreateWindowExW(ex | WS_EX_LAYERED, class, class, WS_POPUP, 0, 0, 0, 0, Some(glass), None, Some(hinst), None)
         else {
@@ -1384,7 +1419,7 @@ pub fn create() {
             style: CS_DBLCLKS,
             lpfnWndProc: Some(wndproc),
             hInstance: module.into(),
-            lpszClassName: w!("ArcDockWinTopbar"),
+            lpszClassName: w!("SoftDockTopbar"),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             ..Default::default()
         };

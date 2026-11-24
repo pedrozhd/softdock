@@ -8,8 +8,8 @@ $Sis        = Join-Path $Base 'sistema'
 $BackupFile = Join-Path $Base 'backup.json'
 $ConfigFile = Join-Path $Base 'config.json'
 $TaskName   = 'Icones Tahoe'
-$DockPinned = "$env:APPDATA\ArcDockWin\pinned.txt"
-$DockIcons  = "$env:APPDATA\ArcDockWin\icons.txt"
+$DockPinned = "$env:APPDATA\SoftDock\pinned.txt"
+$DockIcons  = "$env:APPDATA\SoftDock\icons.txt"
 $UseZhTw    = [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'zh'
 $UiText = @{
   'Ícones Tahoe' = 'Tahoe 圖示'
@@ -165,7 +165,7 @@ function Invoke-Aplicar([switch]$SoTestar) {
     if ($ico) { Set-Reg $b "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons\$($d.Name[0])\DefaultIcon" '(default)' "$Sis\$ico.ico" }
   }
 
-  # ArcDockWin lê o ícone direto do .exe; ele usa este arquivo quando existe
+  # SoftDock lê o ícone direto do .exe; ele usa este arquivo quando existe
   if (Test-Path $DockPinned) {
     foreach ($p in Get-Content $DockPinned | Where-Object { $_ -match '\.exe$' }) {
       $ico = Find-Icon $idx ([IO.Path]::GetFileNameWithoutExtension($p)) $p

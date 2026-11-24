@@ -3,17 +3,6 @@
 version = 4
 
 [[package]]
-name = "arcdockwin"
-version = "0.4.0"
-dependencies = [
- "serde_json",
- "tiny-skia",
- "windows",
- "windows-core",
- "windows-numerics",
-]
-
-[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -113,6 +102,17 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "softdock"
+version = "0.4.0"
+dependencies = [
+ "serde_json",
+ "tiny-skia",
+ "windows",
+ "windows-core",
+ "windows-numerics",
 ]
 
 [[package]]

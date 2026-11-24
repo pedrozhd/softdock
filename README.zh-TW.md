@@ -1,3 +1,7 @@
+> **SoftDock is a fork of [ArcDockWin](https://github.com/claudsondouglas/ArcDockWin) by claudsondouglas (MIT).**
+> See the note at the top of [README.md](README.md) for what this fork changes. Everything below is the
+> original README and still describes ArcDockWin.
+
 # ArcDockWin（繁體中文）
 
 **為 Windows 11 打造的 macOS 風格 Dock 與選單列，使用 Rust 撰寫。**

@@ -29,7 +29,6 @@ mod taskbar;
 mod tint;
 mod topbar;
 mod tray;
-mod update;
 mod overflow;
 mod volume;
 mod wifi;
@@ -86,12 +85,11 @@ const MENU_NEW: usize = 5;
 const MENU_ADMIN: usize = 6;
 const MENU_LOCATION: usize = 7;
 const MENU_MORE: usize = 8;
-const MENU_UPDATE: usize = 9;
 /// Itens das janelas do app: MENU_WINDOW + índice.
 const MENU_WINDOW: usize = 100;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 /// Abre/fecha o lançador. Mandada de fora (atalho do AutoHotkey) para a janela do dock
-/// (classe `ArcDockWin`): `PostMessage 0x8032`.
+/// (classe `SoftDock`): `PostMessage 0x8032`.
 pub const WM_LAUNCHER: u32 = WM_APP + 50;
 /// Aviso do shell: a Lixeira mudou (stacks::watch_trash).
 const WM_TRASH: u32 = WM_APP + 51;
@@ -746,7 +744,6 @@ pub fn rebuild_docks() {
         if dock.primary {
             attention::register(dock.hwnd);
             stacks::watch_trash(dock.hwnd, WM_TRASH);
-            update::set_window(dock.hwnd);
         }
     });
     taskbar::hide();
@@ -869,8 +866,8 @@ unsafe fn create_dock(monitor: HMONITOR, bounds: RECT, primary: bool) -> Option<
         let ex = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
         let glass = CreateWindowExW(
             ex | WS_EX_NOREDIRECTIONBITMAP,
-            w!("ArcDockWinGlass"),
-            w!("ArcDockWinGlass"),
+            w!("SoftDockGlass"),
+            w!("SoftDockGlass"),
             WS_POPUP,
             bounds.left,
             bounds.bottom - 1,
@@ -884,8 +881,8 @@ unsafe fn create_dock(monitor: HMONITOR, bounds: RECT, primary: bool) -> Option<
         .ok()?;
         let hwnd = match CreateWindowExW(
             ex | WS_EX_LAYERED,
-            w!("ArcDockWin"),
-            w!("ArcDockWin"),
+            w!("SoftDock"),
+            w!("SoftDock"),
             WS_POPUP,
             bounds.left,
             bounds.bottom - 1,
@@ -985,7 +982,7 @@ pub fn autostart() {
     let key = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
     if !config::autostart() {
         unsafe {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, key, w!("ArcDockWin"));
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, key, w!("SoftDock"));
         }
         return;
     }
@@ -997,7 +994,7 @@ pub fn autostart() {
         let same = RegGetValueW(
             HKEY_CURRENT_USER,
             key,
-            w!("ArcDockWin"),
+            w!("SoftDock"),
             windows::Win32::System::Registry::RRF_RT_REG_SZ,
             None,
             Some(buf.as_mut_ptr() as *mut c_void),
@@ -1009,7 +1006,7 @@ pub fn autostart() {
             let _ = RegSetKeyValueW(
                 HKEY_CURRENT_USER,
                 key,
-                w!("ArcDockWin"),
+                w!("SoftDock"),
                 REG_SZ.0,
                 Some(value.as_ptr() as *const c_void),
                 (value.len() * 2) as u32,
@@ -1144,14 +1141,10 @@ unsafe fn context_menu(hwnd: HWND, target: Option<(String, String, bool, Vec<HWN
             }
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         }
-        if matches!(update::status(), update::Status::Available(_)) {
-            let text = HSTRING::from(crate::i18n::tr("Atualizar o ArcDockWin"));
-            let _ = AppendMenuW(menu, MF_STRING, MENU_UPDATE, &text);
-        }
         let settings = HSTRING::from(crate::i18n::tr("Configurações…"));
         let _ = AppendMenuW(menu, MF_STRING, MENU_SETTINGS, &settings);
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let quit = HSTRING::from(crate::i18n::tr("Sair do ArcDockWin"));
+        let quit = HSTRING::from(crate::i18n::tr("Sair do SoftDock"));
         let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, &quit);
 
         let (pt, align) = match anchor {
@@ -1183,10 +1176,6 @@ unsafe fn context_menu(hwnd: HWND, target: Option<(String, String, bool, Vec<HWN
         }
         if cmd == MENU_SETTINGS {
             settings::open();
-            return;
-        }
-        if cmd == MENU_UPDATE {
-            update::install();
             return;
         }
         let Some((key, source, pinned, windows)) = target else { return };
@@ -1248,14 +1237,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_LAUNCHER => {
                 launcher::toggle();
-                LRESULT(0)
-            }
-            update::WM_UPDATE => {
-                if wp.0 == 1 {
-                    update::relaunch(hwnd);
-                } else {
-                    settings::refresh();
-                }
                 LRESULT(0)
             }
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
@@ -1518,20 +1499,37 @@ fn main() -> windows::core::Result<()> {
         return Ok(());
     }
     i18n::initialize();
-    update::after_update();
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
 
+        // Menus do botão direito seguem o tema claro/escuro do Windows, como os do sistema.
+        // shortcut: SetPreferredAppMode (#135) e FlushMenuThemes (#136) da uxtheme não são
+        // documentadas; se sumirem, os menus só voltam a ser claros. Menu próprio resolveria.
+        {
+            use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+            if let Ok(ux) = LoadLibraryW(w!("uxtheme.dll")) {
+                let ordinal = |n: usize| GetProcAddress(ux, windows::core::PCSTR(n as *const u8));
+                if let Some(f) = ordinal(135) {
+                    let allow_dark: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(f);
+                    allow_dark(1);
+                }
+                if let Some(f) = ordinal(136) {
+                    let flush: unsafe extern "system" fn() = std::mem::transmute(f);
+                    flush();
+                }
+            }
+        }
+
         // Uma cópia só.
-        let _single = windows::Win32::System::Threading::CreateMutexW(None, true, w!("ArcDockWin.Single"))?;
+        let _single = windows::Win32::System::Threading::CreateMutexW(None, true, w!("SoftDock.Single"))?;
         if windows::Win32::Foundation::GetLastError() == windows::Win32::Foundation::ERROR_ALREADY_EXISTS {
             return Ok(());
         }
 
         let hinst: HINSTANCE = GetModuleHandleW(None)?.into();
-        register(hinst, w!("ArcDockWinGlass"), Some(glass_proc))?;
-        register(hinst, w!("ArcDockWin"), Some(wndproc))?;
+        register(hinst, w!("SoftDockGlass"), Some(glass_proc))?;
+        register(hinst, w!("SoftDock"), Some(wndproc))?;
 
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
         guard::spawn();
@@ -1562,7 +1560,6 @@ fn main() -> windows::core::Result<()> {
         launcher::preload();
         start_tray();
         autostart();
-        update::start(main_hwnd);
         let _ = SetWinEventHook(
             EVENT_SYSTEM_FOREGROUND,
             EVENT_SYSTEM_FOREGROUND,

@@ -1,4 +1,4 @@
-//! Opções da janela de Configurações: `%APPDATA%\ArcDockWin\settings.txt` com linhas
+//! Opções da janela de Configurações: `%APPDATA%\SoftDock\settings.txt` com linhas
 //! `chave=valor`, lido uma vez e guardado em memória. Sem o arquivo (ou sem a chave), vale o
 //! padrão, que é o comportamento de antes das Configurações.
 
@@ -171,6 +171,8 @@ pub enum Module {
     Clock,
     /// Ícones da bandeja e a seta de ocultos, sempre juntos.
     Tray,
+    /// Ícone de bateria com o percentual; some em máquina sem bateria.
+    Battery,
     Control,
     /// Uso do plano do Claude (sessão de 5 h); desligado por padrão.
     Claude,
@@ -208,13 +210,14 @@ impl Zone {
 }
 
 impl Module {
-    pub const ALL: [Module; 6] = [Module::Stats, Module::Clock, Module::Tray, Module::Control, Module::Claude, Module::Codex];
+    pub const ALL: [Module; 7] = [Module::Stats, Module::Clock, Module::Tray, Module::Battery, Module::Control, Module::Claude, Module::Codex];
 
     fn key(self) -> &'static str {
         match self {
             Module::Stats => "stats",
             Module::Clock => "clock",
             Module::Tray => "tray",
+            Module::Battery => "battery",
             Module::Control => "control",
             Module::Claude => "claude",
             Module::Codex => "codex",
@@ -227,6 +230,7 @@ impl Module {
             Module::Stats => "CPU e RAM",
             Module::Clock => "Relógio",
             Module::Tray => "Bandeja",
+            Module::Battery => "Bateria",
             Module::Control => "Central de Controle",
             Module::Claude => "Uso do Claude",
             Module::Codex => "Uso do Codex",
@@ -249,7 +253,7 @@ impl Module {
             Module::Stats => (Zone::Left, 0),
             Module::Clock => (Zone::Center, 0),
             Module::Tray => (Zone::Right, 0),
-            Module::Control => (Zone::Right, 1),
+            Module::Battery | Module::Control => (Zone::Right, 1),
             Module::Claude | Module::Codex => (Zone::Right, 0),
         }
     }
@@ -345,11 +349,3 @@ pub fn set_autostart(on: bool) {
     set_flag("autostart", on);
 }
 
-/// Procurar atualizações no GitHub sozinho (instalar só com um clique).
-pub fn auto_update() -> bool {
-    flag("auto_update")
-}
-
-pub fn set_auto_update(on: bool) {
-    set_flag("auto_update", on);
-}

@@ -5,7 +5,7 @@
 //!
 //! Apps vêm da pasta Aplicativos do Windows (`shell:AppsFolder`, com os apps da Store e os
 //! atalhos do menu Iniciar); documentos, da pasta de itens recentes. O que é mais aberto sobe
-//! na lista (contagem em `%APPDATA%\ArcDockWin\launches.txt`).
+//! na lista (contagem em `%APPDATA%\SoftDock\launches.txt`).
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
