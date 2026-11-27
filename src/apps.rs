@@ -509,13 +509,16 @@ pub fn activate(source: &str, windows: &[HWND]) {
             // Várias janelas: a próxima na ordem estável, em ciclo.
             Some(i) => focus_window(windows[(i + 1) % windows.len()]),
             // Nenhuma em foco: a mais recente não minimizada, ou a primeira se todas estiverem.
-            None => {
-                let z = z_order(windows);
-                let top = z.iter().copied().find(|&h| !IsIconic(h).as_bool());
-                focus_window(top.or(z.first().copied()).unwrap_or(windows[0]));
-            }
+            None => focus_window(front_window(windows)),
         }
     }
+}
+
+/// A janela mais recente não minimizada, ou a primeira se todas estiverem. `windows` não é vazio.
+pub fn front_window(windows: &[HWND]) -> HWND {
+    let z = z_order(windows);
+    let top = z.iter().copied().find(|&h| !unsafe { IsIconic(h) }.as_bool());
+    top.or(z.first().copied()).unwrap_or(windows[0])
 }
 
 /// Scroll through one app's open windows, restoring a minimized target when needed.

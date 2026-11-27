@@ -514,6 +514,7 @@ impl Dock {
 
     /// Decide se o dock deve aparecer ou sumir (chamado a cada ~50 ms).
     fn edge_tick(&mut self) {
+        self.spring_tick();
         let now = Instant::now();
         // Com a pilha da Downloads aberta o dock fica à vista (como no macOS).
         if !config::autohide()
@@ -900,6 +901,7 @@ unsafe fn create_dock(monitor: HMONITOR, bounds: RECT, primary: bool) -> Option<
             }
         };
 
+        drag::register_drop(hwnd);
         let mut dock = Dock::new(hwnd, glass, monitor, bounds, primary);
         dock.refresh();
         dock.redraw();
@@ -918,6 +920,7 @@ fn dispose_dock(mut dock: Dock) {
         let _ = KillTimer(Some(dock.hwnd), TIMER_REFRESH);
         let _ = KillTimer(Some(dock.hwnd), TIMER_GLASS);
         let _ = KillTimer(Some(dock.hwnd), TIMER_MONITORS);
+        let _ = windows::Win32::System::Ole::RevokeDragDrop(dock.hwnd);
         let _ = DestroyWindow(dock.hwnd);
         let _ = DestroyWindow(dock.glass);
     }
@@ -1502,6 +1505,8 @@ fn main() -> windows::core::Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        // O alvo de arrasto do dock (drag.rs) precisa do OLE na thread.
+        let _ = windows::Win32::System::Ole::OleInitialize(None);
 
         // Menus do botão direito seguem o tema claro/escuro do Windows, como os do sistema.
         // shortcut: SetPreferredAppMode (#135) e FlushMenuThemes (#136) da uxtheme não são
